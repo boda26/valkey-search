@@ -38,6 +38,10 @@ config::Number &GetWriterThreadCount();
 /// number of utility threads
 config::Number &GetUtilityThreadCount();
 
+/// Return the configuration entry that allows the caller to control the
+/// number of shard reply threads
+config::Number &GetShardReplyThreadCount();
+
 /// Return the configuration entry for search result background cleanup
 const config::Boolean &GetSearchResultBackgroundCleanup();
 

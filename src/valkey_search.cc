@@ -1082,6 +1082,13 @@ void ValkeySearch::AtForkPrepare() {
   VMSDK_LOG(WARNING, nullptr) << "At prepare fork callback, suspend utility "
                                  "worker thread pool returned message: "
                               << status.message();
+  // Null means no shard reply pool, so replies are sent inline.
+  if (shard_reply_thread_pool_) {
+    status = shard_reply_thread_pool_->SuspendWorkers();
+    VMSDK_LOG(WARNING, nullptr) << "At prepare fork callback, suspend shard "
+                                   "reply thread pool returned message: "
+                                << status.message();
+  }
   status = coordinator::GRPCSuspender::Instance().Suspend();
   VMSDK_LOG(WARNING, nullptr) << "At prepare fork callback, suspend gRPC "
                                  "returned message: "
@@ -1103,6 +1110,12 @@ void ValkeySearch::AfterForkParent() {
   VMSDK_LOG(WARNING, nullptr) << "After fork parent callback, resume utility "
                                  "worker thread pool returned message: "
                               << status.message();
+  if (shard_reply_thread_pool_) {
+    status = shard_reply_thread_pool_->ResumeWorkers();
+    VMSDK_LOG(WARNING, nullptr) << "After fork parent callback, resume shard "
+                                   "reply thread pool returned message: "
+                                << status.message();
+  }
   writer_thread_pool_suspend_watch_ = vmsdk::StopWatch();
   status = coordinator::GRPCSuspender::Instance().Resume();
   VMSDK_LOG(WARNING, nullptr) << "After fork parent callback, resume gRPC "
@@ -1123,6 +1136,9 @@ void ValkeySearch::OnServerCronCallback(ValkeyModuleCtx *ctx,
   }
   if (utility_thread_pool_) {
     utility_thread_pool_->JoinTerminatedWorkers();
+  }
+  if (shard_reply_thread_pool_) {
+    shard_reply_thread_pool_->JoinTerminatedWorkers();
   }
   // Resume worker thread pool if suspension time exceeds the max allowed
   // duration
@@ -1214,6 +1230,10 @@ absl::Status ValkeySearch::Startup(ValkeyModuleCtx *ctx) {
       "util-worker-", options::GetUtilityThreadCount().GetValue(),
       options::GetThreadPoolWaitTimeSamples().GetValue());
   utility_thread_pool_->StartWorkers();
+  shard_reply_thread_pool_ = std::make_unique<vmsdk::ThreadPool>(
+      "shard-reply-", options::GetShardReplyThreadCount().GetValue(),
+      options::GetThreadPoolWaitTimeSamples().GetValue());
+  shard_reply_thread_pool_->StartWorkers();
 
   VMSDK_LOG(NOTICE, ctx) << "use_coordinator: "
                          << options::GetUseCoordinator().GetValue()
@@ -1225,6 +1245,8 @@ absl::Status ValkeySearch::Startup(ValkeyModuleCtx *ctx) {
                          << writer_thread_pool_->Size();
   VMSDK_LOG(NOTICE, ctx) << "Utility workers count: "
                          << utility_thread_pool_->Size();
+  VMSDK_LOG(NOTICE, ctx) << "Shard reply workers count: "
+                         << shard_reply_thread_pool_->Size();
 
   if (options::GetUseCoordinator().GetValue() && IsCluster()) {
     client_pool_ = std::make_unique<coordinator::ClientPool>(
@@ -1242,7 +1264,8 @@ absl::Status ValkeySearch::Startup(ValkeyModuleCtx *ctx) {
     VMSDK_ASSIGN_OR_RETURN(auto valkey_port, GetValkeyLocalPort(ctx));
     auto coordinator_port = coordinator::GetCoordinatorPort(valkey_port);
     coordinator_ = coordinator::ServerImpl::Create(
-        ctx, reader_thread_pool_.get(), coordinator_port);
+        ctx, reader_thread_pool_.get(), shard_reply_thread_pool_.get(),
+        coordinator_port);
     if (coordinator_ == nullptr) {
       return absl::InternalError("Failed to create coordinator server");
     }

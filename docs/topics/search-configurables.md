@@ -15,6 +15,7 @@ The search module uses the Valkey configuration mechanism. Thus each of the name
 | search.reader-threads                         | Number  |               | Controls the reader thread pool size; dynamically resizes pool on modification                                                    |
 | search.writer-threads                         | Number  |               | Controls the writer thread pool size; dynamically resizes pool on modification                                                    |
 | search.utility-threads                        | Number  |               | Controls the utility thread pool size; dynamically resizes pool on modification                                                   |
+| search.shard-reply-threads                    | Number  |       1       | Controls the shard reply thread pool size (see background-shard-reply); dynamically resizes pool on modification                  |
 | search.max-worker-suspension-secs             | Number  |               | Max time in seconds that worker thread pool is suspended after fork started                                                       |
 | search.use-coordinator                        | Boolean |               | Controls whether this instance uses coordinator; can only be set at startup                                                       |
 | search.skip-rdb-load                          | Boolean |               | Skip loading vector index data from RDB file                                                                                      |
@@ -23,7 +24,7 @@ The search module uses the Valkey configuration mechanism. Thus each of the name
 | search.enable-partial-results                 | Boolean |      yes      | Default option for delivering partial results when timeout occurs (uses SOMESHARDS if not explicitly provided)                    |
 | search.enable-consistent-results              | Boolean |      no       | Default option for delivering consistent results when timeout occurs (uses CONSISTENT if not explicitly provided)                 |
 | search.search-result-background-cleanup       | Boolean |               | Enable search result cleanup on background thread                                                                                 |
-| search.background-shard-reply                 | Boolean |      yes      | Send a shard's fanout reply from a reader thread instead of the main thread, once the main thread has fetched the content         |
+| search.background-shard-reply                 | Boolean |      yes      | Send a shard's fanout reply from a shard reply thread instead of the main thread, once main has fetched the content               |
 | search.high-priority-weight                   | Number  |               | Weight for high priority tasks in thread pools; low priority = 100 - this value                                                   |
 | search.ft-info-timeout-ms                     | Number  |               | Timeout in milliseconds for FT.INFO fanout command                                                                                |
 | search.ft-info-rpc-timeout-ms                 | Number  |               | RPC timeout in milliseconds for FT.INFO fanout command                                                                            |

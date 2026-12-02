@@ -53,6 +53,9 @@ class ValkeySearch {
   vmsdk::ThreadPool *GetUtilityThreadPool() const {
     return utility_thread_pool_.get();
   }
+  vmsdk::ThreadPool *GetShardReplyThreadPool() const {
+    return shard_reply_thread_pool_.get();
+  }
 
   // Stop and join all owned thread pools so no worker threads remain alive.
   // Intended for use during module shutdown before global destructors run,
@@ -66,6 +69,9 @@ class ValkeySearch {
     }
     if (utility_thread_pool_) {
       utility_thread_pool_->JoinWorkers();
+    }
+    if (shard_reply_thread_pool_) {
+      shard_reply_thread_pool_->JoinWorkers();
     }
   }
 
@@ -164,6 +170,7 @@ class ValkeySearch {
   std::unique_ptr<vmsdk::ThreadPool> reader_thread_pool_;
   std::unique_ptr<vmsdk::ThreadPool> writer_thread_pool_;
   std::unique_ptr<vmsdk::ThreadPool> utility_thread_pool_;
+  std::unique_ptr<vmsdk::ThreadPool> shard_reply_thread_pool_;
 
  private:
   absl::Status Startup(ValkeyModuleCtx *ctx);

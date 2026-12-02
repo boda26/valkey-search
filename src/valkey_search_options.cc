@@ -149,6 +149,22 @@ static auto utility_threads_count =
             })
         .Build();
 
+/// Register the "--shard-reply-threads" flag. Controls the thread pool that
+/// sends shard replies when background-shard-reply is on
+constexpr absl::string_view kShardReplyThreadsConfig{"shard-reply-threads"};
+static auto shard_reply_threads_count =
+    config::NumberBuilder(kShardReplyThreadsConfig,  // name
+                          1,                         // default size (1 thread)
+                          1,                         // min size
+                          kMaxThreadsCount)          // max size
+        .WithModifyCallback(  // set an "On-Modify" callback
+            [](auto new_value) {
+              UpdateThreadPoolCount(
+                  ValkeySearch::Instance().GetShardReplyThreadPool(),
+                  new_value);
+            })
+        .Build();
+
 /// Register the "--max-worker-suspension-secs" flag.
 /// Controls the resumption of the worker thread pool:
 ///   - If max-worker-suspension-secs > 0, resume the workers either when the
@@ -309,8 +325,9 @@ static config::Boolean search_result_background_cleanup(
     kSearchResultBackgroundCleanup, false);
 
 /// Enable background shard reply
-/// If set to true, a shard sends its fanout reply from a reader thread once the
-/// main thread has fetched the content, instead of from the main thread.
+/// If set to true, a shard sends its fanout reply from a shard-reply thread
+/// (see shard-reply-threads) once the main thread has fetched the content,
+/// instead of from the main thread.
 constexpr absl::string_view kBackgroundShardReply{"background-shard-reply"};
 static config::Boolean background_shard_reply(kBackgroundShardReply, true);
 
@@ -401,6 +418,9 @@ static auto thread_pool_wait_time_samples =
           }
           if (auto utility_pool = instance.GetUtilityThreadPool()) {
             utility_pool->ResizeSampleQueue(new_size);
+          }
+          if (auto shard_reply_pool = instance.GetShardReplyThreadPool()) {
+            shard_reply_pool->ResizeSampleQueue(new_size);
           }
         })
         .Build();
@@ -661,6 +681,10 @@ vmsdk::config::Number &GetWriterThreadCount() {
 
 vmsdk::config::Number &GetUtilityThreadCount() {
   return dynamic_cast<vmsdk::config::Number &>(*utility_threads_count);
+}
+
+vmsdk::config::Number &GetShardReplyThreadCount() {
+  return dynamic_cast<vmsdk::config::Number &>(*shard_reply_threads_count);
 }
 
 vmsdk::config::Number &GetMaxWorkerSuspensionSecs() {

@@ -211,7 +211,7 @@ class EnqueueRefusedTest : public ValkeySearchTest {
 
     service_ = std::make_unique<Service>(
         vmsdk::MakeUniqueValkeyDetachedThreadSafeContext(&fake_ctx_),
-        reader_pool_.get());
+        reader_pool_.get(), /*reply_thread_pool=*/nullptr);
     grpc::ServerBuilder builder;
     builder.RegisterService(service_.get());
     server_ = builder.BuildAndStart();

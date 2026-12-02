@@ -137,14 +137,11 @@ class TestFanoutBase(ValkeySearchClusterTestCaseDebugMode):
     def test_background_reply_after_dropindex(self):
         """A shard's background reply for a dropped index still frees safely.
 
-        The reply task frees the responder on a reader thread, and here it
+        The reply task frees the responder on a utility thread, and here it
         holds the last IndexSchema reference, so ~IndexSchema runs there.
         """
         cluster: ValkeyCluster = self.new_cluster_client()
         node0: Valkey = self.new_client_for_primary(0)
-        # A one-thread pool replies inline on main, skipping that path.
-        assert int(node0.execute_command(
-            "CONFIG", "GET", "search.reader-threads")[1]) > 1
         node0.execute_command(
             "FT.CREATE", "idx", "ON", "HASH", "PREFIX", "1", "doc:",
             "SCHEMA", "n", "NUMERIC")
@@ -271,7 +268,7 @@ class TestFanout(ValkeySearchClusterTestCase):
         async-fanout-threshold moves the coordinator's per-shard sends to a
         reader thread once the fanout has that many targets (default 1).
         background-shard-reply (default yes) moves a
-        shard's reply to a reader thread when its search completes on the main
+        shard's reply to a utility thread when its search completes on the main
         thread, i.e. after content resolution. FT.SEARCH with content and
         FT.HYBRID (whose remote arms always resolve content) take that path;
         FT.SEARCH NOCONTENT completes on a reader thread and is the control.

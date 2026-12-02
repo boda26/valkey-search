@@ -184,35 +184,27 @@ namespace {
 // Pool task: sends the reply, then frees the operation on the pool thread.
 class ShardReplyTask {
  public:
-  ShardReplyTask(std::unique_ptr<RemoteResponderSearch> operation,
-                 std::atomic<size_t> *queued)
-      : operation_(std::move(operation)), queued_(queued) {}
+  explicit ShardReplyTask(std::unique_ptr<RemoteResponderSearch> operation)
+      : operation_(std::move(operation)) {}
 
   void operator()() {
-    // Decrement first: once the reply is sent, Service may be destroyed.
-    queued_->fetch_sub(1, std::memory_order_relaxed);
     operation_->SendReply();
     operation_.reset();
   }
 
  private:
   std::unique_ptr<RemoteResponderSearch> operation_;
-  std::atomic<size_t> *queued_;
 };
 }  // namespace
 
 void ShardReplyDispatcher::Dispatch(
     std::unique_ptr<RemoteResponderSearch> operation) {
-  // A one-thread pool is also running the searches, so a reply queued there
-  // waits behind them while main sits idle. Reply inline instead.
-  if (pool_ == nullptr || pool_->Size() <= 1 ||
-      !options::GetBackgroundShardReply().GetValue()) {
+  if (pool_ == nullptr || !options::GetBackgroundShardReply().GetValue()) {
     operation->SendReply();
     return;
   }
-  queued_.fetch_add(1, std::memory_order_relaxed);
   auto refused = vmsdk::ScheduleOrReturn(
-      *pool_, ShardReplyTask(std::move(operation), &queued_),
+      *pool_, ShardReplyTask(std::move(operation)),
       vmsdk::ThreadPool::Priority::kHigh);
   if (refused) {
     (*refused)();
@@ -310,16 +302,11 @@ void Service::SearchOneArm(grpc::CallbackServerContext *context,
     // Server-side queue depth check: reject partition requests when the reader
     // thread pool is overloaded. Without this, coordinators keep sending work
     // to an already-saturated node while its pair in the shard sits idle.
-    // Queued replies are not search load, so leave them out.
     auto configured_limit = options::GetMaxQueryQueueDepth().GetValue();
-    if (configured_limit > 0) {
-      size_t queued = reader_thread_pool_->QueueSize();
-      size_t replies = reply_dispatcher_.QueuedCount();
-      size_t searches = queued > replies ? queued - replies : 0;
-      if (ForceServerQueueDepthExceeded.GetValue() ||
-          searches >= static_cast<size_t>(configured_limit)) {
-        return absl::ResourceExhaustedError(query::kQueueDepthMsg);
-      }
+    if (configured_limit > 0 && (ForceServerQueueDepthExceeded.GetValue() ||
+                                 reader_thread_pool_->QueueSize() >=
+                                     static_cast<size_t>(configured_limit))) {
+      return absl::ResourceExhaustedError(query::kQueueDepthMsg);
     }
     EnqueueSearchRequest(std::move(search_operation), reader_thread_pool_,
                          detached_ctx_.get(), response,
@@ -559,14 +546,14 @@ ServerImpl::ServerImpl(std::unique_ptr<Service> coordinator_service,
 
 std::unique_ptr<Server> ServerImpl::Create(
     ValkeyModuleCtx *ctx, vmsdk::ThreadPool *reader_thread_pool,
-    uint16_t port) {
+    vmsdk::ThreadPool *reply_thread_pool, uint16_t port) {
   std::string server_address = absl::StrCat("[::]:", port);
   grpc::EnableDefaultHealthCheckService(true);
   std::shared_ptr<grpc::ServerCredentials> creds =
       grpc::InsecureServerCredentials();
   auto coordinator_service = std::make_unique<Service>(
       vmsdk::MakeUniqueValkeyDetachedThreadSafeContext(ctx),
-      reader_thread_pool);
+      reader_thread_pool, reply_thread_pool);
   grpc::ServerBuilder builder;
   builder.AddListeningPort(server_address, creds);
   // Set the SO_REUSEADDR option

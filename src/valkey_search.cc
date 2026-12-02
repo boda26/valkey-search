@@ -1242,7 +1242,8 @@ absl::Status ValkeySearch::Startup(ValkeyModuleCtx *ctx) {
     VMSDK_ASSIGN_OR_RETURN(auto valkey_port, GetValkeyLocalPort(ctx));
     auto coordinator_port = coordinator::GetCoordinatorPort(valkey_port);
     coordinator_ = coordinator::ServerImpl::Create(
-        ctx, reader_thread_pool_.get(), coordinator_port);
+        ctx, reader_thread_pool_.get(), utility_thread_pool_.get(),
+        coordinator_port);
     if (coordinator_ == nullptr) {
       return absl::InternalError("Failed to create coordinator server");
     }

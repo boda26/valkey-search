@@ -309,8 +309,8 @@ static config::Boolean search_result_background_cleanup(
     kSearchResultBackgroundCleanup, false);
 
 /// Enable background shard reply
-/// If set to true, a shard sends its fanout reply from a reader thread once the
-/// main thread has fetched the content, instead of from the main thread.
+/// If set to true, a shard sends its fanout reply from a utility thread once
+/// the main thread has fetched the content, instead of from the main thread.
 constexpr absl::string_view kBackgroundShardReply{"background-shard-reply"};
 static config::Boolean background_shard_reply(kBackgroundShardReply, true);
 

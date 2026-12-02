@@ -8,8 +8,6 @@
 #ifndef VALKEYSEARCH_SRC_COORDINATOR_SERVER_H_
 #define VALKEYSEARCH_SRC_COORDINATOR_SERVER_H_
 
-#include <atomic>
-#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -41,21 +39,21 @@ class ShardReplyDispatcher {
  public:
   explicit ShardReplyDispatcher(vmsdk::ThreadPool* pool) : pool_(pool) {}
   void Dispatch(std::unique_ptr<RemoteResponderSearch> operation);
-  // Replies queued on the pool but not started yet (approximate).
-  size_t QueuedCount() const { return queued_.load(std::memory_order_relaxed); }
 
  private:
   vmsdk::ThreadPool* pool_;
-  std::atomic<size_t> queued_{0};
 };
 
 class Service final : public Coordinator::CallbackService {
  public:
+  // `reply_thread_pool` sends shard replies (background-shard-reply); null
+  // sends them inline.
   Service(vmsdk::UniqueValkeyDetachedThreadSafeContext detached_ctx,
-          vmsdk::ThreadPool* reader_thread_pool)
+          vmsdk::ThreadPool* reader_thread_pool,
+          vmsdk::ThreadPool* reply_thread_pool)
       : detached_ctx_(std::move(detached_ctx)),
         reader_thread_pool_(reader_thread_pool),
-        reply_dispatcher_(reader_thread_pool) {}
+        reply_dispatcher_(reply_thread_pool) {}
   Service(const Service&) = delete;
   Service& operator=(const Service&) = delete;
 
@@ -83,10 +81,6 @@ class Service final : public Coordinator::CallbackService {
       grpc::CallbackServerContext* context,
       const InfoIndexPartitionRequest* request,
       InfoIndexPartitionResponse* response) override;
-
-  size_t QueuedShardReplyCount() const {
-    return reply_dispatcher_.QueuedCount();
-  }
 
  private:
   static grpc::Status PerformSlotConsistencyCheck(
@@ -125,8 +119,6 @@ class Service final : public Coordinator::CallbackService {
 class Server {
  public:
   virtual uint16_t GetPort() const = 0;
-  // Shard replies queued on the reader pool; they are not search load.
-  virtual size_t QueuedShardReplyCount() const = 0;
   virtual ~Server() = default;
 };
 
@@ -134,13 +126,11 @@ class ServerImpl final : public Server {
  public:
   static std::unique_ptr<Server> Create(ValkeyModuleCtx* ctx,
                                         vmsdk::ThreadPool* reader_thread_pool,
+                                        vmsdk::ThreadPool* reply_thread_pool,
                                         uint16_t port);
   ServerImpl(const ServerImpl&) = delete;
   ServerImpl& operator=(const ServerImpl&) = delete;
   uint16_t GetPort() const override { return port_; }
-  size_t QueuedShardReplyCount() const override {
-    return coordinator_service_->QueuedShardReplyCount();
-  }
 
  private:
   ServerImpl(std::unique_ptr<Service> coordinator_service,
